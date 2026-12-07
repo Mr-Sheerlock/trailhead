@@ -1,0 +1,20 @@
+{
+  "name": "@trailhead/ordering",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ordering service: seat inventory, permits (incl. the pass-code saga), notifications and revenue.",
+  "main": "server.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@trailhead/common": "1.0.0",
+    "express": "^4.18.2",
+    "mongoose": "^7.8.0",
+    "qrcode": "^1.5.3",
+    "validator": "^13.9.0"
+  }
+}

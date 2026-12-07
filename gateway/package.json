@@ -1,0 +1,19 @@
+{
+  "name": "@trailhead/gateway",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Single entry point: routes /api/v1 requests to the Identity, Catalog and Ordering services.",
+  "main": "server.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.18.2",
+    "helmet": "^6.1.5",
+    "http-proxy-middleware": "^3.0.11"
+  }
+}

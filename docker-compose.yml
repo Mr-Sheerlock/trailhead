@@ -1,0 +1,152 @@
+name: trailhead
+
+# Settings shared by the Identity, Catalog and Ordering services
+x-service-env: &service-env
+  NODE_ENV: docker
+  RABBITMQ_URL: amqp://trailhead:trailhead@rabbitmq:5672
+  # All services verify JWTs with the same secret. Override it with a JWT_SECRET environment variable.
+  JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me}
+  JWT_EXPIRES_IN: 90d
+  # Emails go to Mailpit: open http://localhost:8025 to read them
+  EMAIL_TRANSPORT: smtp
+  EMAIL_HOST: mailpit
+  EMAIL_PORT: "1025"
+  FRONTEND_URL: http://localhost:4000
+
+x-service: &service
+  restart: unless-stopped
+  depends_on:
+    mongo:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+  healthcheck:
+    test:
+      - CMD
+      - node
+      - -e
+      - "fetch('http://localhost:3000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+    interval: 5s
+    timeout: 3s
+    retries: 20
+
+services:
+  # One MongoDB server, one database per service. Runs as a single-node replica set because
+  # transactions (needed by the outbox) require one.
+  mongo:
+    image: mongo:6
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "27018:27017" # 27018 on the host, so it doesn't clash with a local MongoDB on 27017
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      # Initiates the replica set on first start; healthy once this node is PRIMARY
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - "try { if (rs.status().myState !== 1) quit(1) } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'mongo:27017' }] }); quit(1) }"
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: trailhead
+      RABBITMQ_DEFAULT_PASS: trailhead
+    ports:
+      - "5672:5672"
+      - "15672:15672" # management UI: http://localhost:15672 (trailhead / trailhead)
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  # Catches every email the services send: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "8025:8025"
+
+  identity:
+    <<: *service
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    build:
+      context: .
+      args:
+        SERVICE: identity
+    environment:
+      <<: *service-env
+      MONGO_URI: mongodb://mongo:27017/${DB_PREFIX:-trailhead}_identity?replicaSet=rs0
+      BACKEND_URL: http://localhost:4000/api/v1
+      # OAuth only works with real app credentials; placeholders let the service start without them
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-not-configured}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-not-configured}
+      FACEBOOK_CLIENT_ID: ${FACEBOOK_CLIENT_ID:-not-configured}
+      FACEBOOK_CLIENT_SECRET: ${FACEBOOK_CLIENT_SECRET:-not-configured}
+
+  catalog:
+    <<: *service
+    build:
+      context: .
+      args:
+        SERVICE: catalog
+    environment:
+      <<: *service-env
+      MONGO_URI: mongodb://mongo:27017/${DB_PREFIX:-trailhead}_catalog?replicaSet=rs0
+      ORDERING_URL: http://ordering:3000
+      # Trail images: uploads fail without real Cloudinary credentials (trails without images work)
+      CLOUD_NAME: ${CLOUD_NAME:-not-configured}
+      CLOUD_KEY: ${CLOUD_KEY:-not-configured}
+      CLOUD_KEY_SECRET: ${CLOUD_KEY_SECRET:-not-configured}
+
+  ordering:
+    <<: *service
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    build:
+      context: .
+      args:
+        SERVICE: ordering
+    environment:
+      <<: *service-env
+      MONGO_URI: mongodb://mongo:27017/${DB_PREFIX:-trailhead}_ordering?replicaSet=rs0
+      # QR codes are embedded in the email unless real Cloudinary credentials are set
+      CLOUD_NAME: ${CLOUD_NAME:-not-configured}
+      CLOUD_KEY: ${CLOUD_KEY:-not-configured}
+      CLOUD_KEY_SECRET: ${CLOUD_KEY_SECRET:-not-configured}
+
+  gateway:
+    build:
+      context: .
+      args:
+        SERVICE: gateway
+    restart: unless-stopped
+    environment:
+      PORT: "4000"
+      IDENTITY_URL: http://identity:3000
+      CATALOG_URL: http://catalog:3000
+      ORDERING_URL: http://ordering:3000
+    ports:
+      - "4000:4000" # the public API: http://localhost:4000/api/v1/...
+
+volumes:
+  mongo-data:
+  rabbitmq-data:

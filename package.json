@@ -1,0 +1,44 @@
+{
+  "name": "trailhead",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Permits for scarce wilderness hikes and campsites: three microservices (Identity, Catalog, Ordering) behind a gateway, talking over RabbitMQ, with a transactional outbox, idempotent consumers and sagas.",
+  "workspaces": [
+    "common",
+    "gateway",
+    "identity",
+    "catalog",
+    "ordering",
+    "e2e",
+    "stress"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "up": "docker compose up --build -d",
+    "down": "docker compose down",
+    "reset": "docker compose down -v",
+    "logs": "docker compose logs -f identity catalog ordering gateway",
+    "ps": "docker compose ps",
+    "test:e2e": "npm test -w e2e",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "stress:seed": "npm run seed -w stress",
+    "stress:reset-race": "npm run reset-race -w stress",
+    "stress:browse": "k6 run stress/k6/browse.js",
+    "stress:auth": "k6 run stress/k6/auth.js",
+    "stress:ranger": "k6 run stress/k6/ranger.js",
+    "stress:race": "npm run stress:reset-race && k6 run stress/k6/permit-race.js",
+    "stress:soak": "k6 run stress/k6/soak.js"
+  },
+  "devDependencies": {
+    "eslint": "^8.35.0",
+    "eslint-config-airbnb-base": "^15.0.0",
+    "eslint-config-prettier": "^8.7.0",
+    "eslint-plugin-import": "^2.27.5",
+    "eslint-plugin-node": "^11.1.0",
+    "eslint-plugin-prettier": "^4.2.1",
+    "prettier": "^2.8.4"
+  }
+}

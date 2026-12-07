@@ -1,0 +1,6 @@
+**/node_modules
+**/*.env
+.env
+e2e/*.test.js
+e2e/helpers
+README.md
