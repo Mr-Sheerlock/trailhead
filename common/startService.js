@@ -17,7 +17,8 @@ const requireEnv = (name) => {
  * @param {string} options.name - Service name (also its queue name).
  * @param {(broker: Broker) => import('express').Express} options.createApp
  * @param {(broker: Broker) => Promise<void>} [options.subscribe] - Registers message handlers.
- * @param {(broker: Broker) => void} [options.onStarted] - Starts background jobs (e.g. saga watchdog).
+ * @param {(broker: Broker) => (void | (() => Promise<void>))} [options.onStarted] - Starts background jobs
+ *   (e.g. saga watchdog); may return a function that stops them, run on shutdown.
  */
 module.exports = async ({ name, createApp, subscribe, onStarted }) => {
   process.on('unhandledRejection', (err) => {
@@ -39,12 +40,15 @@ module.exports = async ({ name, createApp, subscribe, onStarted }) => {
   const server = createApp(broker).listen(port, () => {
     console.log(`[${name}] listening on port ${port}`);
   });
-  if (onStarted) onStarted(broker);
+  const stopBackgroundJobs = onStarted ? onStarted(broker) : null;
 
   const shutdown = async () => {
     console.log(`[${name}] shutting down`);
-    clearInterval(relay);
     server.close();
+    if (typeof stopBackgroundJobs === 'function') {
+      await stopBackgroundJobs().catch(() => {});
+    }
+    await relay.stop();
     await broker.close().catch(() => {});
     await mongoose.disconnect();
     process.exit(0);

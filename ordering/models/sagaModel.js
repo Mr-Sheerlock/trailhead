@@ -19,6 +19,7 @@ const sagaSchema = new mongoose.Schema(
       index: true,
     },
     trailID: mongoose.Schema.ObjectId,
+    // code for promo/discount
     passCode: String,
     // Seats held for the saga: released if it doesn't complete
     items: [

@@ -111,7 +111,7 @@ The JWT secret defaults to `local-dev-secret-change-me`. That's only for local d
 common/messaging/
   topology.js    every message type, every queue and its bindings
   broker.js      RabbitMQ: publish with confirms, consume, retry + dead-letter queues, reconnect
-  outbox.js      transactional outbox + relay
+  outbox.js      transactional outbox + change-stream relay
   idempotent.js  idempotent consumers
 ```
 
@@ -122,8 +122,9 @@ common/messaging/
   bound to. If Ordering's queue only appeared when Ordering first started, everything published before
   then would be lost. Now the queue exists, and collects messages, whichever service starts first.
 - **Transactional outbox.** A change and the message announcing it are written in **one MongoDB
-  transaction** (`outbox` collection). A relay publishes them afterwards and marks them sent. If RabbitMQ is
-  down, writes still succeed and the messages go out when it's back; if the transaction rolls back, nothing
+  transaction** (`outbox` collection). A relay watches that collection with a **change stream**, publishes
+  each message as soon as it is committed and marks it sent (a catch-up pass picks up anything written while
+  the stream or RabbitMQ was down). If RabbitMQ is down, writes still succeed and the messages go out when it's back; if the transaction rolls back, nothing
   is published. Delivery is therefore *at least once*.
 - **Idempotent consumers.** Because a message can arrive twice, every handler records the message id in
   `processed_messages`, in the same transaction as its own changes, and skips anything it has already seen.
@@ -279,7 +280,8 @@ Simplifications made on purpose:
   services from being able to *sign* tokens.
 - **One MongoDB server** hosts all three databases. Ownership is enforced by code and convention, not by
   separate servers or credentials.
-- **The saga's HTTP request polls** the saga document every 50 ms while it waits for the outcome.
+- **The saga's HTTP request stays open** until the outcome is known (up to 5 s). A change stream on the
+  sagas wakes it, so it doesn't poll, but a `202 Accepted` the client checks back on would scale further.
 - **Emails are at least once.** A crash right after sending can send a confirmation twice.
 
 ## Where things are
