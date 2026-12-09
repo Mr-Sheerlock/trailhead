@@ -1,3 +1,4 @@
+const { EventEmitter } = require('events');
 const amqp = require('amqplib');
 const {
   EVENTS_EXCHANGE,
@@ -25,10 +26,12 @@ const sleep = (ms) =>
  *   bindings, a retry queue (failed messages wait there, then go back to the main queue) and a dead-letter
  *   queue (messages that kept failing, kept for inspection).
  * - If the connection drops, it reconnects and resumes consuming. While disconnected, `publish` throws,
- *   so the outbox relay keeps the messages and tries again later.
+ *   so the outbox relay keeps the messages; it publishes them on the 'connected' event, emitted on every
+ *   (re)connection.
  */
-class Broker {
+class Broker extends EventEmitter {
   constructor(url, serviceName) {
+    super();
     this.url = url;
     this.serviceName = serviceName;
     this.connection = null;
@@ -82,6 +85,7 @@ class Broker {
       await this.startConsuming(subscription);
     }
     console.log('[broker] connected');
+    this.emit('connected');
   }
 
   /** Declares every queue in the topology, with its bindings, retry queue and dead-letter queue. */

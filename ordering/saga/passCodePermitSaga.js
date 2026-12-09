@@ -8,6 +8,7 @@ const {
 const Permit = require('../models/permitModel');
 const Saga = require('../models/sagaModel');
 const { reserveSeats, releaseSeats } = require('../inventory');
+const { waitForOutcome } = require('./sagaOutcomes');
 
 /**
  * Permit with a pass code: an ORCHESTRATED saga. Ordering (the orchestrator) drives it; Catalog owns
@@ -25,12 +26,6 @@ const SAGA_TIMEOUT_MS = Number(process.env.SAGA_TIMEOUT_MS) || 5000;
 // The request handler compensates at SAGA_TIMEOUT_MS; the watchdog only catches sagas whose request
 // handler died (e.g. Ordering restarted mid-saga), so it waits a little longer.
 const WATCHDOG_GRACE_MS = 3000;
-const POLL_INTERVAL_MS = 50;
-
-const sleep = (ms) =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 
 const totalOf = (permits) =>
   permits.reduce((sum, permit) => sum + permit.price * permit.quantity, 0);
@@ -64,18 +59,6 @@ const compensateSaga = (sagaId, reason) =>
     );
     return true;
   });
-
-/** Waits until the saga leaves PENDING, or the timeout passes. Returns the saga. */
-const waitForOutcome = async (sagaId, timeoutMs) => {
-  const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    // eslint-disable-next-line no-await-in-loop
-    const saga = await Saga.findById(sagaId);
-    if (saga.status !== 'PENDING' || Date.now() >= deadline) return saga;
-    // eslint-disable-next-line no-await-in-loop
-    await sleep(POLL_INTERVAL_MS);
-  }
-};
 
 /** Maps a finished saga to its HTTP result. */
 const toResult = async (saga) => {
